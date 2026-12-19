@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"bundler","jsx":"react-jsx","types":["vite/client"],"lib":["DOM","ES2022"],"skipLibCheck":true},"include":["src"]}

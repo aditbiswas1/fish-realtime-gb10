@@ -1,0 +1,26 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+	skip_install_trust
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$LAN_IP}:9443 {
+	bind {$LAN_IP}
+	tls internal
+
+	@outside not remote_ip {$LAN_NET}
+	route {
+		respond @outside 403
+		basic_auth argon2id {
+			fish {$LAN_HASH}
+		}
+		reverse_proxy unix/{$R}/gateway.sock {
+			header_up -Authorization
+			header_up -Tailscale-User-Login
+		}
+	}
+}
