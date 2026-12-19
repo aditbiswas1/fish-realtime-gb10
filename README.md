@@ -16,6 +16,12 @@ hf auth login
 
 Open [Fish Voice](http://127.0.0.1:8787/) on the Spark. Select **Play sample** to try a three-turn conversation without granting microphone access. For another device, use Wi-Fi access or SSH below.
 
+## Voice API for Pi and Unsloth Studio
+
+Use the [client setup guide](API.md) to create separate API keys, connect Read Aloud or a Pi voice extension, and monitor the service with SparkDash. The [OpenAPI contract](openapi.yaml) covers speech, transcription, models and voices. The existing browser demo needs no API key.
+
+The API base URL is `http://127.0.0.1:8795/v1` on the Spark or `https://SPARK_LAN_IP:9443/v1` on the private LAN. The browser still uses its password. API clients use Bearer keys. The Prometheus endpoint at `http://127.0.0.1:8795/metrics` is local only.
+
 ## Use an existing installation
 
 ```bash
@@ -33,7 +39,7 @@ To enable private HTTPS, replace `SPARK_LAN_IP` below with the Spark’s active 
 ./start.sh
 ```
 
-Caddy binds to that address on port 9443, restricts access to the local /24, authenticates user `fish`, and proxies HTTPS and secure WebSockets through a private Unix socket. Inference services stay on loopback. The script verifies Caddy’s checksum, generates a password and local certificate authority (CA), and reuses both on subsequent starts. It leaves your firewall, router and system trust settings unchanged.
+Caddy binds to that address on port 9443, restricts access to the local /24, authenticates browser user `fish`, forwards Bearer API requests to the gateway for validation, and proxies HTTPS and secure WebSockets through a private Unix socket. Inference services stay on loopback. The script verifies Caddy’s checksum, generates a password and local certificate authority (CA), and reuses both on subsequent starts. It leaves your firewall, router and system trust settings unchanged.
 
 On a client computer, replace `USER@SPARK_HOST` with your SSH target. Verify the host identity before copying the public CA certificate and retrieving the password.
 
@@ -95,7 +101,7 @@ The launchers use transient systemd user services named `fish-voice-{manager,atd
 |---|---|
 | 9443 | Optional LAN-only Caddy HTTPS and WSS with password authentication |
 | 8787 | Browser app, health and same-origin Realtime WebSocket |
-| 8795 | Same gateway, including `/v1/realtime` for local OpenAI Realtime GA clients |
+| 8795 | Same gateway, including the audio API, Realtime WebSocket and loopback metrics |
 | 9300 | Fish Realtime1-Mini turn detection |
 | 8443 | Authenticated Thinker inference through Keystone, distributed as CapyCTL 0.3.2 |
 | 7443 | CapyCTL management |
@@ -133,7 +139,7 @@ For an existing setup, run `uv pip install --python .runtime/gateway/bin/python 
 
 ### Updating the app
 
-For web changes run `(export PATH="$PWD/.runtime/audio/bin:$PATH"; cd web && npm ci && npm run build)` and refresh. After editing the Python gateway restart it with `systemctl --user restart fish-voice-gateway`. Check `.runtime/logs/{manager,atd,gateway,lan}.log` for failures.
+For web changes run `(export PATH="$PWD/.runtime/audio/bin:$PATH"; cd web && npm ci && npm run build)` and refresh. After editing the Python gateway restart it with `systemctl --user restart fish-voice-gateway` when calls are idle. When upgrading to Bearer API support, restart the gateway first and then the active LAN proxy with `systemctl --user restart fish-voice-lan`. Check `.runtime/logs/{manager,atd,gateway,lan}.log` for failures.
 
 Optional browser smoke tests use Playwright and a simulated microphone.
 

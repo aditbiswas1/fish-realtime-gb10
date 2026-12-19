@@ -13,13 +13,23 @@ https://{$LAN_IP}:9443 {
 	tls internal
 
 	@outside not remote_ip {$LAN_NET}
+	@api {
+		path /v1/*
+		header Authorization "Bearer *"
+	}
 	route {
 		respond @outside 403
+		reverse_proxy @api unix/{$R}/gateway.sock {
+			header_up X-Fish-API 1
+			header_up -Tailscale-User-Login
+			flush_interval -1
+		}
 		basic_auth argon2id {
 			fish {$LAN_HASH}
 		}
 		reverse_proxy unix/{$R}/gateway.sock {
 			header_up -Authorization
+			header_up -X-Fish-API
 			header_up -Tailscale-User-Login
 		}
 	}

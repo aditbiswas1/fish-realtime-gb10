@@ -1,0 +1,149 @@
+openapi: 3.1.0
+info:
+  title: Fish Voice
+  version: 1.0.0
+  description: Local English speech API. The Realtime WebSocket is documented in API.md.
+servers:
+  - url: http://127.0.0.1:8795/v1
+    description: On the Spark
+  - url: https://{host}:9443/v1
+    description: Private LAN with the Fish Voice CA
+    variables:
+      host:
+        default: spark.example
+        description: Replace with the configured LAN IPv4 address.
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Voice:
+      type: string
+      enum: [phonon-marlowe, phonon-tilly]
+      default: phonon-marlowe
+    Binary:
+      type: string
+      format: binary
+  responses:
+    Error:
+      description: Request rejected or audio service unavailable.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [message, type]
+                properties:
+                  message: {type: string}
+                  type: {type: string}
+                  param: {type: [string, 'null']}
+paths:
+  /models:
+    get:
+      operationId: listModels
+      summary: List local speech and Realtime models
+      responses:
+        '200':
+          description: OpenAI model list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object: {const: list}
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        object: {const: model}
+                        owned_by: {const: fish-voice}
+                        created: {type: integer}
+        default: {$ref: '#/components/responses/Error'}
+  /audio/voices:
+    get:
+      operationId: listVoices
+      summary: List installed voices (Fish Voice extension)
+      responses:
+        '200':
+          description: Local voice identifiers and display names
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  voices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {$ref: '#/components/schemas/Voice'}
+                        name: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /audio/speech:
+    post:
+      operationId: createSpeech
+      summary: Synthesize English speech with Phonon
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, input]
+              properties:
+                model: {type: string, enum: [phonon-13.3m-en, tts-1]}
+                input: {type: string, minLength: 1, maxLength: 4096}
+                voice: {$ref: '#/components/schemas/Voice'}
+                response_format: {type: string, enum: [mp3, wav, pcm], default: mp3}
+                stream_format: {type: string, enum: [audio, sse], default: audio}
+                speed: {type: number, minimum: 0.25, maximum: 4, default: 1}
+      responses:
+        '200':
+          description: Binary audio or speech.audio.delta events followed by speech.audio.done
+          content:
+            audio/mpeg:
+              schema: {$ref: '#/components/schemas/Binary'}
+            audio/wav:
+              schema: {$ref: '#/components/schemas/Binary'}
+            audio/pcm:
+              schema: {$ref: '#/components/schemas/Binary'}
+            text/event-stream:
+              schema: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /audio/transcriptions:
+    post:
+      operationId: createTranscription
+      summary: Transcribe an English recording up to 60 seconds and 10 MiB
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [model, file]
+              properties:
+                model: {type: string, enum: [fish-transcribe, whisper-1]}
+                file: {$ref: '#/components/schemas/Binary'}
+                language: {const: en}
+                response_format: {type: string, enum: [json, text], default: json}
+      responses:
+        '200':
+          description: Transcript
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text]
+                properties:
+                  text: {type: string}
+            text/plain:
+              schema: {type: string}
+        default: {$ref: '#/components/responses/Error'}

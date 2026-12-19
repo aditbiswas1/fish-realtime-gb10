@@ -1,5 +1,6 @@
 """Serve Fish's Realtime API and local UI on loopback."""
 import asyncio
+from functools import partial
 import json
 import logging
 import os
@@ -10,7 +11,11 @@ import aiohttp
 from aiohttp import web
 from fish_duplex import server, session
 from fish_duplex.thinker import Thinker
-from phonon import Phonon, PhraseChunker, VoiceSession
+import audio_api
+from api_keys import authorized
+from phonon import Phonon, PhraseChunker
+from realtime import ApiSession
+from telemetry import METRICS, Metrics, expose
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "web/dist"
@@ -35,9 +40,24 @@ async def local_access(request, handler):
     expected = ("http://" if local else "https://") + host
     if origin and origin != expected:
         raise web.HTTPForbidden()
-    if request.method == "POST" and origin != expected:
+    name = request.match_info.route.name
+    auth = request.headers.get("Authorization", "")
+    # Caddy forwards Bearer requests only under /v1/. Its password route strips
+    # Authorization. Keep monitoring local and browser calls same-origin.
+    if name == "metrics" and (not local or lan or origin):
         raise web.HTTPForbidden()
-    response = await handler(request)
+    api = name in {"models", "speech", "voices", "transcription", "realtime"}
+    if request.headers.get("X-Fish-API") and not api:
+        raise web.HTTPForbidden()
+    public = name == "realtime" or (name == "models" and local and not lan and not origin)
+    if api and (not public or auth or request.headers.get("X-Fish-API")) and not authorized(auth):
+        response = audio_api.error("A valid Fish Voice API key is required.", 401)
+    elif name == "realtime" and request.query.get("model", audio_api.REALTIME) != audio_api.REALTIME:
+        response = audio_api.error("Unknown realtime model.", 400, "model")
+    elif not api and request.method == "POST" and origin != expected:
+        raise web.HTTPForbidden()
+    else:
+        response = await handler(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Cache-Control"] = "no-store"
@@ -77,6 +97,10 @@ async def services(app):
             app[server.THINKER] = Thinker(http, args.thinker_url, args.thinker_model,
                                           os.environ.get(args.thinker_key_env), args.temperature,
                                           think=False, server_parses=args.server_parses)
+            transcriber = app[audio_api.TRANSCRIBER] = Thinker(
+                http, args.thinker_url, args.thinker_model, os.environ.get(args.thinker_key_env),
+                temperature=0, max_tokens=1024, think=False, server_parses=args.server_parses)
+            server.Session = partial(ApiSession, metrics=app[METRICS], transcriber=transcriber)
             yield
     finally:
         speech.close()
@@ -84,13 +108,18 @@ async def services(app):
 
 async def run():
     # Reuse Fish's call handling with a local synthesizer for every session.
-    server.Session = VoiceSession
     session.Chunker = PhraseChunker
     app = web.Application(middlewares=[local_access])
     app[server.ARGS] = server.parser().parse_args()
     app[server.SESSIONS] = set()
+    app[METRICS] = Metrics()
     app.cleanup_ctx.append(services)
-    app.router.add_get("/v1/realtime", server.realtime)
+    app.router.add_get("/v1/realtime", server.realtime, name="realtime")
+    app.router.add_get("/v1/models", audio_api.models, name="models")
+    app.router.add_get("/v1/audio/voices", audio_api.voices, name="voices")
+    app.router.add_post("/v1/audio/speech", audio_api.process, name="speech")
+    app.router.add_post("/v1/audio/transcriptions", audio_api.process, name="transcription")
+    app.router.add_get("/metrics", expose, name="metrics")
     app.router.add_get("/health", server.health)
     app.router.add_get("/", index)
     app.router.add_get("/api/ready", ready)
