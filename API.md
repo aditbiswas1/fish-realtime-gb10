@@ -1,6 +1,6 @@
 # Fish Voice client setup
 
-The Spark serves English synthesis, transcription and live voice calls. Keep the chat model, history, memory and tool approval flow in the client. This server implements a subset of the OpenAI audio APIs. See [openapi.yaml](openapi.yaml) for the HTTP contract. Use the existing browser app to test a live conversation.
+The Spark serves text chat, English synthesis, transcription and live voice calls. The client owns history, memory, tool approval and execution. The gateway supports a subset of the OpenAI Chat Completions and audio APIs. See [openapi.yaml](openapi.yaml) for the HTTP contract. Use the existing browser app to test a live conversation.
 
 ## Connect a client
 
@@ -9,6 +9,7 @@ The Spark serves English synthesis, transcription and live voice calls. Keep the
 | Base URL on the Spark | `http://127.0.0.1:8795/v1` |
 | Base URL on Wi-Fi | `https://SPARK_LAN_IP:9443/v1` |
 | Authorization | `Bearer <client key>` |
+| Chat model | `fish-realtime1-mini-thinker-q4km-mtp-gb10` |
 | TTS model | `phonon-13.3m-en` |
 | Voice | `phonon-marlowe` or `phonon-tilly` |
 | Transcription model | `fish-transcribe` |
@@ -24,13 +25,13 @@ python3 scripts/api_keys.py create studio
 python3 scripts/api_keys.py create pi
 ```
 
-Each key allows all audio operations. Deliver each file to its intended client privately. Keep keys out of Git, browser scripts and URLs. To replace a key, create another name, switch the client, then run `python3 scripts/api_keys.py revoke OLD_NAME`. Revocation affects new requests and handshakes immediately. Established calls run until closed.
+Each key allows chat, readiness and all audio operations. Deliver each file to its intended client privately. Keep keys out of Git, browser scripts and URLs. To replace a key, create another name, switch the client, then run `python3 scripts/api_keys.py revoke OLD_NAME`. Revocation affects new requests and handshakes immediately. Established calls run until closed.
 
-For a quick test from a client using SSH to read its own key, substitute the SSH target, IP address and CA file location.
+On the client, point these variables at the Spark address, a private copy of the client key and the public CA certificate.
 
 ```bash
 export FISH_BASE_URL=https://SPARK_LAN_IP:9443/v1
-export FISH_API_KEY="$(ssh USER@SPARK_HOST 'cat ~/fish-realtime-gb10/.runtime/keys/pi.key')"
+export FISH_API_KEY="$(cat "$HOME/.config/fish-chat/voice.key")"
 export FISH_CA="$PWD/fish-voice-ca.crt"
 curl --fail-with-body --cacert "$FISH_CA" \
   -H "Authorization: Bearer $FISH_API_KEY" "$FISH_BASE_URL/models"
@@ -42,6 +43,26 @@ curl --fail-with-body --cacert "$FISH_CA" \
 curl --fail-with-body --cacert "$FISH_CA" \
   -H "Authorization: Bearer $FISH_API_KEY" "$FISH_BASE_URL/audio/transcriptions" \
   -F model=fish-transcribe -F file=@hello.wav
+```
+
+### Fish Chat and other chat clients
+
+Use the same base URL and client key for Chat Completions, voice and readiness. Fish Chat reads its own server-side configuration from `.env`. No SSH forwarding or model-manager credential is needed.
+
+```bash
+API_BASE_URL=https://SPARK_LAN_IP:9443/v1
+API_KEY_FILE=$HOME/.config/fish-chat/voice.key
+API_CA_FILE=$HOME/.config/fish-chat/fish-voice-ca.crt
+CHAT_MODEL=fish-realtime1-mini-thinker-q4km-mtp-gb10
+```
+
+Use the configured Thinker ID from model discovery when it differs from the example. For a streaming test, use the client variables from above.
+
+```bash
+curl --fail-with-body --cacert "$FISH_CA" -H "Authorization: Bearer $FISH_API_KEY" "$FISH_BASE_URL/ready"
+curl --no-buffer --fail-with-body --cacert "$FISH_CA" -H "Authorization: Bearer $FISH_API_KEY" \
+  -H 'Content-Type: application/json' "$FISH_BASE_URL/chat/completions" \
+  -d '{"model":"fish-realtime1-mini-thinker-q4km-mtp-gb10","messages":[{"role":"user","content":"Say hello."}],"stream":true}'
 ```
 
 ### Unsloth Studio
@@ -61,14 +82,16 @@ export PI_VOICE_TTS_MODEL=phonon-13.3m-en
 export PI_VOICE_TTS_VOICE=phonon-marlowe
 ```
 
-Set these voice variables separately from any chat provider credentials. Pi-omni opens a separate Pi session per browser tab. Attaching speech to an already running terminal session requires an extension with that capability. The server provides audio I/O and never executes Pi tools.
+Set these voice variables separately from any chat provider credentials. Pi-omni opens a separate Pi session per browser tab. Attaching speech to an already running terminal session requires an extension with that capability. The server never executes Pi tools.
 
 ## Behavior and limits
 
-- `GET /v1/models` lists the three local model IDs. `GET /v1/audio/voices` lists voice IDs and display names as a Fish extension. No chat completions or MCP service is added.
+- `GET /v1/models` lists the local chat, Realtime, TTS and transcription model IDs. `GET /v1/audio/voices` lists voice IDs and display names as a Fish extension.
+- `GET /v1/ready` returns the component flags `atd`, `thinker` and `phonon`, plus `sessions` and `capacity` for voice. Check the flags even on a 200 response. The original browser keeps its own `/api/ready` endpoint.
+- `POST /v1/chat/completions` accepts a text conversation, optional function definitions and tool results. Only the configured Thinker is available. Choose JSON or set `stream: true` for SSE deltas ending with `[DONE]`. Requests are capped at 1 MiB and three concurrent chat generations. Use `max_tokens` or `max_completion_tokens` from 1 to 8,192, with a default of 4,096. One completion is supported. Chat and readiness require a Bearer key even on loopback.
 - `POST /v1/audio/speech` accepts up to 4,096 characters. MP3 is the default. Both MP3 and raw mono 24 kHz signed PCM16 little-endian stream as audio becomes available. WAV is buffered for its length header. With `stream_format: "sse"`, concatenate the decoded base64 `audio` fields of `speech.audio.delta` events until `speech.audio.done`. Speed ranges from 0.25 to 4. Style instructions are unsupported.
 - `POST /v1/audio/transcriptions` accepts multipart `file` and `model`, with optional `language=en` and `response_format=json` or `text`. Use WAV, MP3, Ogg, FLAC, WebM or M4A with a supported audio codec. The cap is 10 MiB and 60 seconds. No timestamp, diarization or streaming transcription support. The existing Thinker transcribes with a prompt. Check important wording before authorizing actions.
-- `tts-1` and `whisper-1` are compatibility aliases for Phonon and the Fish transcriber. All inference remains local. The service permits two simultaneous HTTP requests per operation and four Realtime calls. Synthesis shares one CPU worker across calls and API requests. Use short phrases for responsiveness. Retry HTTP 429 after a delay.
+- `tts-1` and `whisper-1` are compatibility aliases for Phonon and the Fish transcriber. All inference remains local. The service permits two simultaneous HTTP requests per audio operation and four Realtime calls. Synthesis shares one CPU worker across calls and API requests. Use short phrases for responsiveness. Retry HTTP 429 after a delay.
 - `wss://SPARK_LAN_IP:9443/v1/realtime?model=fish-realtime1-mini` accepts a Bearer header during the WebSocket handshake. Send `session.update`, then continuous base64 PCM16 audio, including silence, using `input_audio_buffer.append`. Fish detects turns automatically and streams `response.output_audio.delta`. Set `session.audio.input.transcription.model` to `fish-transcribe` for optional `conversation.item.input_audio_transcription.completed` events. This adds a parallel model request per turn. Response generation proceeds independently of the transcript. This implementation uses automatic turns and WebSockets. WebRTC, manual commit and provider-specific delegation protocols are outside its scope.
 - The original browser uses its existing LAN password. Loopback model discovery, metrics and local Realtime calls remain available to other processes on the Spark. The two HTTP audio operations and voice discovery require a key even on loopback. Do not expose the loopback service directly. Cross-origin browser requests are rejected.
 
@@ -81,14 +104,14 @@ On the local Spark add LLM ports **8100** and **8795**. SparkDash needs access t
 | 8100 | Thinker llama.cpp slots and generation activity. The manager assigns the port, so verify it after redeploying the model. Short requests may finish between polls. |
 | 8795 | Gateway model list, active work and p95 completed request duration via the vLLM-compatible Prometheus fields. SparkDash may label the gateway vLLM. |
 
-The gateway p95 mixes HTTP synthesis, transcription and Realtime turns, including output delivery. It is distinct from the delay before speech starts. Inspect the full metrics locally.
+The gateway p95 mixes chat, HTTP synthesis, transcription and Realtime turns, including output delivery. It is distinct from the delay before speech starts. Inspect the full metrics locally.
 
 ```bash
 curl -fsS http://127.0.0.1:8795/metrics
 curl -fsS http://127.0.0.1:8100/metrics
 ```
 
-The first endpoint includes `fish_voice_sessions`, `fish_voice_calls_total`, outcomes by operation, generated audio seconds, duration histograms and first-audio histograms. Realtime first audio starts at the server's speech-stopped event and ends at the first outgoing audio packet, which may be a holding phrase. It excludes end-of-turn detection and client playback delay. The second endpoint provides the model's cumulative `llamacpp:tokens_predicted_total`. Counters reset on process restart. The gateway metrics have fixed labels and contain no recordings, text, keys, addresses or session IDs. SparkDash reads a subset of these metrics. The complete voice series are available to a Prometheus scraper on loopback.
+The first endpoint includes `fish_voice_sessions`, `fish_voice_calls_total`, outcomes by operation, generated audio seconds, duration histograms and first-audio histograms. Streaming chat reports time to first chunk in `fish_voice_chat_first_chunk_seconds`. Realtime first audio starts at the server's speech-stopped event and ends at the first outgoing audio packet, which may be a holding phrase. It excludes end-of-turn detection and client playback delay. The second endpoint provides the model's cumulative `llamacpp:tokens_predicted_total`. Counters reset on process restart. The gateway metrics have fixed labels and contain no recordings, text, keys, addresses or session IDs. SparkDash reads a subset of these metrics. The complete voice series are available to a Prometheus scraper on loopback.
 
 ## Verification on the Spark
 

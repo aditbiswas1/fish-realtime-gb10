@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Fish Voice
-  version: 1.0.0
-  description: Local English speech API. The Realtime WebSocket is documented in API.md.
+  version: 1.1.0
+  description: Local chat and English speech API. The Realtime WebSocket is documented in API.md.
 servers:
   - url: http://127.0.0.1:8795/v1
     description: On the Spark
@@ -29,7 +29,7 @@ components:
       format: binary
   responses:
     Error:
-      description: Request rejected or audio service unavailable.
+      description: Request rejected or inference service unavailable.
       content:
         application/json:
           schema:
@@ -47,7 +47,7 @@ paths:
   /models:
     get:
       operationId: listModels
-      summary: List local speech and Realtime models
+      summary: List local chat, speech and Realtime models
       responses:
         '200':
           description: OpenAI model list
@@ -66,6 +66,104 @@ paths:
                         object: {const: model}
                         owned_by: {const: fish-voice}
                         created: {type: integer}
+        default: {$ref: '#/components/responses/Error'}
+  /ready:
+    get:
+      operationId: getReadiness
+      summary: Check the Thinker, turn detection, speech and voice session capacity
+      responses:
+        '200':
+          description: Check the individual component flags before starting a call
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [atd, thinker, phonon, sessions, capacity]
+                properties:
+                  atd: {type: boolean}
+                  thinker: {type: boolean}
+                  phonon: {type: boolean}
+                  sessions: {type: integer, minimum: 0}
+                  capacity: {type: integer, minimum: 1}
+        default: {$ref: '#/components/responses/Error'}
+  /chat/completions:
+    post:
+      operationId: createChatCompletion
+      summary: Generate a text answer or client-side function calls with the configured Thinker
+      description: Accepts up to 1 MiB of JSON. Set stream to true for SSE deltas. Specify at most one token limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, messages]
+              additionalProperties: false
+              properties:
+                model: {type: string, example: fish-realtime1-mini-thinker-q4km-mtp-gb10}
+                messages:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [role]
+                    properties:
+                      role: {enum: [system, developer, user, assistant, tool]}
+                      name: {type: string}
+                      content:
+                        oneOf:
+                          - {type: [string, 'null']}
+                          - type: array
+                            minItems: 1
+                            items:
+                              type: object
+                              required: [type, text]
+                              properties:
+                                type: {const: text}
+                                text: {type: string}
+                      tool_calls: {type: array, items: {type: object}}
+                      tool_call_id: {type: string}
+                tools:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, function]
+                    properties:
+                      type: {const: function}
+                      function: {type: object}
+                tool_choice: {type: [string, object]}
+                parallel_tool_calls: {type: boolean}
+                stream: {type: boolean, default: false}
+                stream_options: {type: object}
+                max_tokens: {type: integer, minimum: 1, maximum: 8192}
+                max_completion_tokens: {type: integer, minimum: 1, maximum: 8192}
+                n: {const: 1}
+                temperature: {type: number}
+                top_p: {type: number}
+                stop: {type: [string, array]}
+                seed: {type: integer}
+                frequency_penalty: {type: number}
+                presence_penalty: {type: number}
+                response_format: {type: object}
+                chat_template_kwargs:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    enable_thinking: {const: false}
+      responses:
+        '200':
+          description: JSON completion or server-sent events ending with [DONE]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [choices]
+                properties:
+                  model: {type: string}
+                  choices: {type: array, items: {type: object}}
+                  usage: {type: object}
+            text/event-stream:
+              schema: {type: string}
         default: {$ref: '#/components/responses/Error'}
   /audio/voices:
     get:

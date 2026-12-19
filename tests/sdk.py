@@ -13,7 +13,14 @@ os.environ["SSL_CERT_FILE"] = str(lan / "fish-voice-ca.crt")
 client = OpenAI(api_key=(r / "keys/studio.key").read_text().strip(),
                 base_url=f"https://{(lan / 'address').read_text().strip()}:9443/v1",
                 max_retries=0, timeout=45)
-assert {m.id for m in client.models.list()} == {"fish-realtime1-mini", "fish-transcribe", "phonon-13.3m-en"}
+models = {m.id for m in client.models.list()}
+assert {"fish-realtime1-mini", "fish-transcribe", "phonon-13.3m-en"} <= models
+model = next(name for name in models if "thinker" in name)
+messages = [{"role":"user", "content":"Reply with the word ready."}]
+assert client.chat.completions.create(model=model, messages=messages, max_completion_tokens=48).choices
+with client.chat.completions.create(model=model, messages=messages, stream=True, max_tokens=48) as stream:
+    assert "".join(c.choices[0].delta.content or "" for c in stream if c.choices)
+print("Chat Completions and streamed deltas passed.")
 for fmt in ("wav", "pcm", "mp3"):
     data = client.audio.speech.create(model="phonon-13.3m-en", voice="phonon-tilly",
                                       input="Hello, how are you?", response_format=fmt, speed=1.1).content

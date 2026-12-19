@@ -36,8 +36,8 @@ class Metrics:
         self.calls = 0
         self.results = Counter()
         self.audio = Counter()
-        self.first = {op: Histogram() for op in ("speech", "realtime")}
-        self.duration = {op: Histogram() for op in ("speech", "transcription", "realtime")}
+        self.first = {op: Histogram() for op in ("speech", "realtime", "chat")}
+        self.duration = {op: Histogram() for op in ("speech", "transcription", "realtime", "chat")}
         self.all_completed = Histogram()
 
     def start(self, op):
@@ -68,7 +68,8 @@ class Metrics:
         for name in ("speech_output", "transcription_input", "realtime_output"):
             yield f'fish_voice_audio_seconds_total{{stream="{name}"}} {self.audio[name]:.6f}'
         for op, hist in self.first.items():
-            yield from hist.lines(f"fish_voice_{op}_first_audio_seconds")
+            first = "chunk" if op == "chat" else "audio"
+            yield from hist.lines(f"fish_voice_{op}_first_{first}_seconds")
         for op, hist in self.duration.items():
             yield from hist.lines(f"fish_voice_{op}_duration_seconds")
         # SparkDash's OpenAI-compatible collector understands these exact series.

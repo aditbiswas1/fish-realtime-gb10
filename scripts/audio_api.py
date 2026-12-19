@@ -42,7 +42,7 @@ def error(message, status, param=None):
 async def models(request):
     return web.json_response({"object": "list", "data": [
         {"id": name, "object": "model", "created": 0, "owned_by": "fish-voice"}
-        for name in (REALTIME, TTS, ASR)]})
+        for name in (REALTIME, TTS, ASR, request.app[server.ARGS].thinker_model)]})
 
 
 async def voices(request):

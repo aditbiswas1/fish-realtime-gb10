@@ -1,5 +1,6 @@
 """Private LAN and loopback API regression checks using a disposable client key."""
 import asyncio
+import json
 from io import BytesIO
 from pathlib import Path
 import secrets
@@ -17,6 +18,8 @@ LOCAL = "http://127.0.0.1:8795"
 LAN = "https://" + (R / "lan/address").read_text().strip() + ":9443"
 SPEECH = "/v1/audio/speech"
 ASR = "/v1/audio/transcriptions"
+CHAT = "/v1/chat/completions"
+READY = "/v1/ready"
 
 
 async def main(token, revoke):
@@ -25,18 +28,37 @@ async def main(token, revoke):
     bad = {"Authorization": "Bearer fish-" + "x" * 43}
     async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls)) as http:
         async def check(path, status=200, headers=auth, base=LAN, **kwargs):
-            method = "POST" if path in (SPEECH, ASR) else "GET"
+            method = "POST" if path in (SPEECH, ASR, CHAT) else "GET"
             async with http.request(method, base + path, headers=headers, **kwargs) as resp:
                 assert resp.status == status, (path, resp.status, status)
                 return await resp.read()
 
-        for url in ("/v1/models", "/v1/audio/voices", "/v1/realtime", SPEECH, ASR):
+        for url in ("/v1/models", "/v1/audio/voices", "/v1/realtime", SPEECH, ASR, CHAT, READY):
             await check(url, 401, bad)
             await check(url, 401, {})
         await check("/", 401)
         await check("/metrics", 401)
         await check("/v1/models", 403, dict(auth, Origin="https://unrelated.invalid"))
         await check("/v1/realtime?model=unknown", 400)
+        await check(READY, 401, {}, LOCAL)
+        await check(CHAT, 401, {}, LOCAL)
+        await check(CHAT, 403, dict(auth, Origin="https://unrelated.invalid"))
+        ready = json.loads(await check(READY))
+        assert ready["atd"] and ready["thinker"] and ready["phonon"]
+        assert 0 <= ready["sessions"] <= ready["capacity"]
+        models = json.loads(await check("/v1/models"))["data"]
+        model = next(m["id"] for m in models if "thinker" in m["id"])
+        chat = {"model": model, "messages": [{"role":"user","content":"Write the word hello."}], "max_tokens": 32}
+        for patch in ({"model":"not-installed"}, {"messages":[]}, {"stream":"true"},
+                      {"max_tokens":0}, {"chat_template":"override"},
+                      {"messages":[{"role":"user","content":[{"type":"image_url","image_url":{}}]}]}):
+            assert b'"error"' in await check(CHAT, 400, json=chat | patch)
+        await check(CHAT, 413, json={**chat, "messages":[{"role":"user", "content":"a" * 1050000}]})
+        reply = json.loads(await check(CHAT, json=chat))
+        assert reply["choices"][0]["message"]["content"]
+        stream = await check(CHAT, json=chat | {"stream":True,"stream_options":{"include_usage":True}})
+        assert stream.rstrip().endswith(b"data: [DONE]") and b'"delta"' in stream
+        print("Chat, streaming, readiness, model selection, key and request validation passed.")
         await check(SPEECH, 401, {}, LOCAL)
         await check(ASR, 401, {}, LOCAL)
         await check("/v1/models", 200, {}, LOCAL)
@@ -75,9 +97,13 @@ async def main(token, revoke):
         assert sizes[0] > sizes[1]
         metrics = await check("/metrics", headers={}, base=LOCAL)
         assert b"fish_voice_speech_first_audio_seconds_count" in metrics
+        assert b"fish_voice_chat_first_chunk_seconds_count" in metrics
         assert b"vllm:e2e_request_latency_seconds_count" in metrics
         assert token.encode() not in metrics and b"voice test" not in metrics
+        assert b'fish_voice_requests_total{operation="chat",status="completed"}' in metrics
         revoke()
+        await check(CHAT, 401, json=chat)
+        await check(READY, 401)
         await check("/v1/models", 401)
         print("API auth, revocation, invalid requests, upload limits, silence, MP3, tempo and metrics passed.")
 

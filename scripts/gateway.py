@@ -12,6 +12,7 @@ from aiohttp import web
 from fish_duplex import server, session
 from fish_duplex.thinker import Thinker
 import audio_api
+import chat_api
 from api_keys import authorized
 from phonon import Phonon, PhraseChunker
 from realtime import ApiSession
@@ -46,7 +47,7 @@ async def local_access(request, handler):
     # Authorization. Keep monitoring local and browser calls same-origin.
     if name == "metrics" and (not local or lan or origin):
         raise web.HTTPForbidden()
-    api = name in {"models", "speech", "voices", "transcription", "realtime"}
+    api = name in {"models", "speech", "voices", "transcription", "realtime", "chat", "ready"}
     if request.headers.get("X-Fish-API") and not api:
         raise web.HTTPForbidden()
     public = name == "realtime" or (name == "models" and local and not lan and not origin)
@@ -78,8 +79,11 @@ async def ready(request):
         probe("http://127.0.0.1:8443/v1/models",
               {"Authorization": "Bearer " + os.getenv("THINKER_API_KEY", "")}),
     )
-    return web.json_response({"atd": ok[0], "thinker": ok[1],
-                              "phonon": request.app[server.TTS].ready})
+    status = {"atd": ok[0], "thinker": ok[1], "phonon": request.app[server.TTS].ready}
+    if request.match_info.route.name == "ready":
+        status.update(sessions=len(request.app[server.SESSIONS]),
+                      capacity=request.app[server.ARGS].max_sessions)
+    return web.json_response(status)
 
 
 async def index(request):
@@ -114,6 +118,8 @@ async def run():
     app[server.SESSIONS] = set()
     app[METRICS] = Metrics()
     app.cleanup_ctx.append(services)
+    app.router.add_get("/v1/ready", ready, name="ready")
+    app.router.add_post("/v1/chat/completions", chat_api.completions, name="chat")
     app.router.add_get("/v1/realtime", server.realtime, name="realtime")
     app.router.add_get("/v1/models", audio_api.models, name="models")
     app.router.add_get("/v1/audio/voices", audio_api.voices, name="voices")
