@@ -1,7 +1,7 @@
 import {loadQuestions,questions} from './sample'
 import worklet from './worklet.js?url&no-inline'
 
-export type Options = {mic:string, prompt:string, voice?:string, interruptByVoice:boolean, sample:boolean}
+export type Options = {mic:string, prompt:string, voice?:string, interruptByVoice:boolean, thinking:boolean, sample:boolean}
 export type Phase = 'Connecting'|'Listening'|'Hearing you'|'Thinking'|'Speaking'|'Sample caller'
 export type Callbacks = {
   caller:(text:string,turn:number)=>void, complete:()=>void,
@@ -126,6 +126,11 @@ export class Call {
       }
     } catch(e){this.fail(e instanceof Error?e.message:'Could not start the microphone.')}
   }
+  setThinking(enabled:boolean){
+    this.opts.thinking=enabled
+    if(this.socket?.readyState===WebSocket.OPEN)
+      this.send({type:'session.update',session:{enable_thinking:enabled}})
+  }
   private send(msg:object){this.socket?.send(JSON.stringify(msg))}
   private receive(e:any){
     if(this.closed) return
@@ -136,6 +141,7 @@ export class Call {
     switch(e.type){
       case 'session.created':
         this.send({type:'session.update',session:{type:'realtime',instructions:this.opts.prompt,voice:this.opts.voice,
+          enable_thinking:this.opts.thinking,
           tools:[{type:'function',name:'local_time',description:'Get the current date, time and timezone on the caller’s device.',
             parameters:{type:'object',properties:{},additionalProperties:false}}]}})
         break

@@ -17,8 +17,8 @@ models = {m.id for m in client.models.list()}
 assert {"fish-realtime1-mini", "fish-transcribe", "phonon-13.3m-en"} <= models
 model = next(name for name in models if "thinker" in name)
 messages = [{"role":"user", "content":"Reply with the word ready."}]
-assert client.chat.completions.create(model=model, messages=messages, max_completion_tokens=48).choices
-with client.chat.completions.create(model=model, messages=messages, stream=True, max_tokens=48) as stream:
+assert client.chat.completions.create(model=model, messages=messages, max_completion_tokens=512).choices
+with client.chat.completions.create(model=model, messages=messages, stream=True, max_tokens=512) as stream:
     assert "".join(c.choices[0].delta.content or "" for c in stream if c.choices)
 print("Chat Completions and streamed deltas passed.")
 for fmt in ("wav", "pcm", "mp3"):

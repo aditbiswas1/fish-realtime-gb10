@@ -98,13 +98,14 @@ async def services(app):
         connector = aiohttp.TCPConnector(limit=0, keepalive_timeout=2)
         async with aiohttp.ClientSession(connector=connector) as http:
             app[server.HTTP] = http
-            app[server.THINKER] = Thinker(http, args.thinker_url, args.thinker_model,
-                                          os.environ.get(args.thinker_key_env), args.temperature,
-                                          think=False, server_parses=args.server_parses)
-            transcriber = app[audio_api.TRANSCRIBER] = Thinker(
-                http, args.thinker_url, args.thinker_model, os.environ.get(args.thinker_key_env),
-                temperature=0, max_tokens=1024, think=False, server_parses=args.server_parses)
-            server.Session = partial(ApiSession, metrics=app[METRICS], transcriber=transcriber)
+            engine = partial(Thinker, http, args.thinker_url, args.thinker_model,
+                             os.environ.get(args.thinker_key_env), server_parses=args.server_parses)
+            # Both modes share the HTTP pool. Each call selects its own engine.
+            app[server.THINKER] = engine(args.temperature, think=False)
+            thinking_engine = engine(args.temperature, think=True)
+            transcriber = app[audio_api.TRANSCRIBER] = engine(temperature=0, max_tokens=1024, think=False)
+            server.Session = partial(ApiSession, metrics=app[METRICS], transcriber=transcriber,
+                                     thinking_engine=thinking_engine)
             yield
     finally:
         speech.close()

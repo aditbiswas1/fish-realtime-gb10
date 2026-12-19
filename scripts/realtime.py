@@ -8,24 +8,30 @@ from phonon import VoiceSession
 
 
 class ApiSession(VoiceSession):
-    def __init__(self, *args, metrics, transcriber, **kwargs):
+    def __init__(self, *args, metrics, transcriber, thinking_engine, **kwargs):
         super().__init__(*args, **kwargs)
         self.metrics, self.transcriber = metrics, transcriber
+        self.engines = {False: self.thinker, True: thinking_engine}
         self.transcription = None
         self.pending = set()
         self.started = self.input_start = None
         self.first_audio = False
 
     def _configure(self, config):
+        thinking = config.get("enable_thinking", self.thinker.think)
+        if type(thinking) is not bool:
+            raise ValueError("session.enable_thinking must be a boolean")
         audio = (config.get("audio") or {}).get("input") or {}
         setting = audio.get("transcription", config.get("input_audio_transcription", self.transcription))
         if setting is not None and (not isinstance(setting, dict) or setting.get("model") not in (ASR, "whisper-1")):
             raise ValueError(f"Use {ASR} for input transcription")
         super()._configure(config)
+        self.thinker = self.engines[thinking]
         self.transcription = setting
 
     def _view(self):
         view = super()._view()
+        view["enable_thinking"] = self.thinker.think
         if self.transcription:
             view["audio"]["input"]["transcription"] = self.transcription
         return view

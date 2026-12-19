@@ -86,6 +86,8 @@ The file stays outside Git. If it is absent at startup, the gateway offers Marlo
 
 All voices stream 24 kHz audio on the CPU using Gradium’s native [ptts](https://pypi.org/project/ptts/) runtime. Calls share one speech worker. The gateway groups text into phrases to preserve intonation and sends the first audio chunks as they arrive.
 
+**Settings → Enable thinking** gives the model time to reason before it speaks. The switch starts off for voice calls and samples. This browser remembers your choice, and changes during calls apply to the next model request. Typed requests to the chat API use thinking by default. Transcription always runs with thinking off. See [API controls](API.md#thinking-controls).
+
 **Allow voice interruptions** is on by default and respects your saved preference. Use headphones to talk over replies. If speaker echo cuts replies short, turn it off and use **Stop reply**. The browser then sends silence during playback and for about 200 ms afterward. The setting takes effect immediately.
 
 Realtime API clients can set `session.voice` or `session.audio.output.voice` to an installed ID in `session.update`. New sessions and unknown voice names use the default listed by `GET /v1/audio/voices`. Ask for English replies in the instructions.
@@ -101,6 +103,7 @@ To check playback after a change, run `.runtime/browser/bin/python tests/browser
 ./status.sh        # systemd state, model readiness and memory
 ./test.sh          # replay a real recording, save and transcribe the reply
 ./test.sh --tool   # request a clock lookup using a fixed test result
+./test.sh --tool --thinking  # exercise a tool and spoken reply with thinking on
 ./test.sh --interrupt  # speak over a reply and check cancellation
 ./stop.sh          # release model memory
 ```
@@ -143,6 +146,7 @@ For an existing setup, run `uv pip install --python .runtime/gateway/bin/python 
 
 ```bash
 .runtime/browser/bin/python tests/browser.py --lan --smooth
+.runtime/browser/bin/python tests/browser.py --lan --thinking
 .runtime/browser/bin/python tests/browser.py --lan --sample --phonon-marlowe
 .runtime/browser/bin/python tests/browser.py --lan --interrupt --phonon-tilly
 ```

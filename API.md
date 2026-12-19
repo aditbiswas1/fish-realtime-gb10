@@ -65,6 +65,34 @@ curl --no-buffer --fail-with-body --cacert "$FISH_CA" -H "Authorization: Bearer 
   -d '{"model":"fish-realtime1-mini-thinker-q4km-mtp-gb10","messages":[{"role":"user","content":"Say hello."}],"stream":true}'
 ```
 
+### Thinking controls
+
+| Operation | Default | Control |
+| --- | --- | --- |
+| Chat completions, including tool selection and answers based on tool results | On | `chat_template_kwargs.enable_thinking` per request |
+| Realtime calls | Off | `session.enable_thinking` per connection |
+| HTTP and live input transcription | Off | Fixed |
+
+Chat clients can omit the option for thinking or send a JSON boolean. For example, this Python SDK request opts out for a short reply.
+
+```python
+reply = client.chat.completions.create(
+    model=model,
+    messages=[{"role": "user", "content": "Say hello."}],
+    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+)
+```
+
+For research, omit the override or set it to `true` on every step. The client runs its search tools and returns results as tool messages. The gateway forwards the model’s separate `reasoning_content` field when present. Render or speak only `message.content` or streaming `delta.content`. Read function calls from `tool_calls`. The gateway discards `reasoning_content` and `reasoning` when clients replay assistant history. Reasoning counts toward the completion token limit. A low limit can leave no room for the answer.
+
+For a Realtime WebSocket, send this Fish extension before the first turn or between turns.
+
+```json
+{"type":"session.update","session":{"enable_thinking":true}}
+```
+
+Read the effective switch from `session.created` or `session.updated`. Send `false` to turn it off. Omitting it in later updates keeps the current value. The next model request uses the new setting. Thinking can delay the first spoken words. Voice replies and transcripts exclude reasoning.
+
 ### Unsloth Studio
 
 On builds with [external Read Aloud](https://github.com/unslothai/unsloth/pull/9214), save an OpenAI-compatible connection with the Fish base URL and the Studio key. Under **Settings → Voice → Custom endpoint**, choose the saved connection, TTS model and voice above. Keep your existing chat provider selected for chat. Try **Read Aloud** on a short answer. Studio's default WAV format works with this endpoint. Voice input and hands-free mode depend on the installed Studio version.

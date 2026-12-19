@@ -16,6 +16,7 @@ import soxr
 R = Path(os.environ["R"])
 RATE = 24000
 USE_TOOL = "--tool" in sys.argv
+THINKING = "--thinking" in sys.argv
 
 
 async def feed(ws, samples):
@@ -49,8 +50,12 @@ async def exercise(http):
         assert hello["type"] == "session.created", hello
         catalog = await (await http.get("http://127.0.0.1:8787/api/voices")).json()
         assert hello["session"]["audio"]["output"]["voice"] == catalog["default"]
+        assert hello["session"]["enable_thinking"] is False
+        if THINKING:
+            config["enable_thinking"] = True
         await ws.send_json({"type":"session.update","session":config})
-        assert (await ws.receive_json())["type"]=="session.updated"
+        updated = await ws.receive_json()
+        assert updated["type"] == "session.updated" and updated["session"]["enable_thinking"] is THINKING
         feeder = asyncio.create_task(feed(ws, samples))
         audio, text = bytearray(), []
         ended = first = None
@@ -83,6 +88,7 @@ async def exercise(http):
                 await feeder
     assert ended and first and text and len(audio)>RATE, (ended,first,text,len(audio))
     assert not USE_TOOL or tools>0
+    assert "<think>" not in "".join(text) and "</think>" not in "".join(text)
     assert np.abs(np.frombuffer(audio,dtype="<i2").astype(float)).max()>100
     target = R / ("tool-response.wav" if USE_TOOL else "response.wav")
     with wave.open(str(target),"wb") as wav:
@@ -90,7 +96,7 @@ async def exercise(http):
         wav.writeframes(audio)
     print("Reply:", "".join(text), "Tool calls:", tools)
     print(f"Audio: {len(audio)/(2*RATE):.2f}s. End of turn to first audio: {first-ended:.3f}s.")
-    message = {"model":os.environ["MODEL"],"messages":[
+    message = {"model":os.environ["MODEL"],"chat_template_kwargs":{"enable_thinking":False},"messages":[
         {"role":"system","content":"Transcribe only the words in the audio. Do not answer."},
         {"role":"user","content":[{"type":"input_audio","input_audio":{
             "data":base64.b64encode(target.read_bytes()).decode(),"format":"wav"}}]}],"max_tokens":180}

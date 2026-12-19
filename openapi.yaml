@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Fish Voice
-  version: 1.1.0
+  version: 1.2.0
   description: Local chat and English speech API. The Realtime WebSocket is documented in API.md.
 servers:
   - url: http://127.0.0.1:8795/v1
@@ -123,6 +123,12 @@ paths:
                                 text: {type: string}
                       tool_calls: {type: array, items: {type: object}}
                       tool_call_id: {type: string}
+                      reasoning_content:
+                        type: [string, 'null']
+                        description: Accepted on assistant history and discarded before inference.
+                      reasoning:
+                        type: [string, 'null']
+                        description: Alias for reasoning_content on assistant history.
                 tools:
                   type: array
                   items:
@@ -149,7 +155,10 @@ paths:
                   type: object
                   additionalProperties: false
                   properties:
-                    enable_thinking: {const: false}
+                    enable_thinking:
+                      type: boolean
+                      default: true
+                      description: Applies to this request, including tool selection and synthesis of tool results.
       responses:
         '200':
           description: JSON completion or server-sent events ending with [DONE]

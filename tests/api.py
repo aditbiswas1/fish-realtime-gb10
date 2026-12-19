@@ -48,16 +48,68 @@ async def main(token, revoke):
         assert 0 <= ready["sessions"] <= ready["capacity"]
         models = json.loads(await check("/v1/models"))["data"]
         model = next(m["id"] for m in models if "thinker" in m["id"])
-        chat = {"model": model, "messages": [{"role":"user","content":"Write the word hello."}], "max_tokens": 32}
+        chat = {"model": model, "messages": [{"role":"user","content":"What is 12 minus 5 plus 4? Reply with just the number."}],
+                "max_tokens": 512, "temperature": 0}
+        for kwargs in (None, [], {"unknown": True}, {"enable_thinking": True, "other": 0},
+                       {"enable_thinking": 0}, {"enable_thinking": 1}, {"enable_thinking": "false"},
+                       {"enable_thinking": None}):
+            await check(CHAT, 400, json=chat | {"chat_template_kwargs": kwargs})
         for patch in ({"model":"not-installed"}, {"messages":[]}, {"stream":"true"},
                       {"max_tokens":0}, {"chat_template":"override"},
+                      {"messages":[{"role":"user","content":"hello","reasoning_content":"invalid"}]},
+                      {"messages":[{"role":"assistant","content":"hello","reasoning_content":True}]},
                       {"messages":[{"role":"user","content":[{"type":"image_url","image_url":{}}]}]}):
             assert b'"error"' in await check(CHAT, 400, json=chat | patch)
         await check(CHAT, 413, json={**chat, "messages":[{"role":"user", "content":"a" * 1050000}]})
-        reply = json.loads(await check(CHAT, json=chat))
-        assert reply["choices"][0]["message"]["content"]
-        stream = await check(CHAT, json=chat | {"stream":True,"stream_options":{"include_usage":True}})
-        assert stream.rstrip().endswith(b"data: [DONE]") and b'"delta"' in stream
+        def reasoning(part):
+            return bool(part.get("reasoning_content") or part.get("reasoning"))
+
+        for override in (None, False, True):
+            body = chat if override is None else chat | {"chat_template_kwargs": {"enable_thinking": override}}
+            expected = override is not False
+            reply = json.loads(await check(CHAT, json=body))["choices"][0]["message"]
+            assert reply["content"] and reasoning(reply) is expected
+            stream = await check(CHAT, json=body | {"stream":True,"stream_options":{"include_usage":True}})
+            assert stream.rstrip().endswith(b"data: [DONE]")
+            deltas = [choice["delta"] for line in stream.splitlines() if line.startswith(b"data: {")
+                      for choice in json.loads(line[6:])["choices"]]
+            assert any(d.get("content") for d in deltas)
+            assert any(map(reasoning, deltas)) is expected
+
+        # Simulate a client-owned search tool. Replay the complete assistant message.
+        tools = [{"type": "function", "function": {
+            "name": "search_docs", "description": "Search the example project documentation.",
+            "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+        }}]
+        messages = [{"role": "user", "content": "Use search_docs to look up the project code on the example project page. Reply with just the code."}]
+        research = chat | {"messages": messages, "tools": tools, "max_tokens": 1024}
+        selection = json.loads(await check(CHAT, json=research))["choices"][0]["message"]
+        call, = selection["tool_calls"]
+        assert reasoning(selection) and call["function"]["name"] == "search_docs"
+        messages.extend([selection, {"role": "tool", "tool_call_id": call["id"],
+                                     "content": "Example project page. The current project code is CEDAR-491."}])
+        answer = json.loads(await check(CHAT, json=research))["choices"][0]["message"]
+        assert reasoning(answer) and "CEDAR-491" in answer["content"]
+        print("Tool selection, assistant message replay and synthesis passed.")
+
+        async def update(ws, config, expected):
+            await ws.send_json({"type": "session.update", "session": config})
+            event = await ws.receive_json(timeout=5)
+            if expected is None:
+                assert event["type"] == "error" and event["error"]["type"] == "invalid_request_error"
+            else:
+                assert event["type"] == "session.updated" and event["session"]["enable_thinking"] is expected
+
+        async with http.ws_connect(LAN + "/v1/realtime", headers=auth) as first, \
+                   http.ws_connect(LAN + "/v1/realtime", headers=auth) as second:
+            for ws in (first, second):
+                assert (await ws.receive_json(timeout=5))["session"]["enable_thinking"] is False
+            await update(first, {"enable_thinking": True}, True)
+            await update(first, {"enable_thinking": "false"}, None)
+            await update(first, {"voice": "phonon-tilly"}, True)
+            await update(second, {"instructions": "Speak English."}, False)
+            await update(first, {"enable_thinking": False}, False)
+        print("Chat thinking defaults, explicit on/off, streaming and isolated voice controls passed.")
         print("Chat, streaming, readiness, model selection, key and request validation passed.")
         await check(SPEECH, 401, {}, LOCAL)
         await check(ASR, 401, {}, LOCAL)

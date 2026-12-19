@@ -67,10 +67,11 @@ with TemporaryDirectory(dir=R) as home, sync_playwright() as pw:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda msg: print(msg.type, msg.text[:220]) if msg.type == "error" else None)
+    thinking = "--thinking" in sys.argv
     stop = "--stop" in sys.argv
     echo = "--echo" in sys.argv
     interrupt = "--interrupt" in sys.argv
-    smooth = "--smooth" in sys.argv or echo or stop or interrupt
+    smooth = "--smooth" in sys.argv or echo or stop or interrupt or thinking
     if smooth:
         # The real microphone worklet reports queue status every 40 ms.
         # Track an empty queue followed by more samples within a single sentence.
@@ -84,7 +85,8 @@ with TemporaryDirectory(dir=R) as home, sync_playwright() as pw:
             constructor(...args) {
               super(...args)
               this.addEventListener("message", event => {
-                const {type,delta,response} = JSON.parse(event.data)
+                const {type,delta,response,session} = JSON.parse(event.data)
+                if (type === "session.updated") window.thinking = session.enable_thinking
                 if (type === "response.done" && response.status === "cancelled") window.cancelled = true
                 if (type === "input_audio_buffer.speech_started" && window.firstPacket)
                   window.interruptions++
@@ -185,6 +187,13 @@ with TemporaryDirectory(dir=R) as home, sync_playwright() as pw:
         print("Sample conversation passed.")
         sys.exit(0)
     page.get_by_label("Settings",exact=True).click()
+    reasoning = page.get_by_label("Enable thinking", exact=True)
+    assert not reasoning.is_checked()
+    if thinking:
+        reasoning.check()
+        page.reload(wait_until="networkidle")
+        page.get_by_label("Settings", exact=True).click()
+        assert reasoning.is_checked()
     if phonon:
         page.locator("select").nth(1).select_option(phonon)
         print("Testing",phonon)
@@ -200,6 +209,8 @@ with TemporaryDirectory(dir=R) as home, sync_playwright() as pw:
     if "--call" in sys.argv or smooth:
         page.get_by_text("Start call",exact=True).click()
         page.get_by_text("Listening",exact=True).wait_for(timeout=15000)
+        if smooth:
+            assert page.evaluate("window.thinking") is thinking
         page.get_by_text("Hearing you",exact=True).wait_for(timeout=20000)
         page.get_by_text("Speaking",exact=True).wait_for(timeout=60000)
         print("Live reply:",page.locator(".captions").inner_text()[:260])
@@ -233,6 +244,12 @@ with TemporaryDirectory(dir=R) as home, sync_playwright() as pw:
             print(f"Playback span {len(active)*40} ms, empty queue {active.count(False)*40} ms")
             assert all(active), "Playback ran out of audio mid-sentence"
         page.get_by_label("Mute",exact=True).click()
+        if thinking:
+            page.get_by_label("Settings", exact=True).click()
+            reasoning.uncheck()
+            page.wait_for_function("window.thinking === false", timeout=4000)
+            page.get_by_text("Done", exact=True).click()
+            print("Thinking opted in, persisted, then disabled during a live call.")
         page.get_by_label("Unmute",exact=True).click()
         page.get_by_text("End call",exact=True).click()
         page.get_by_text("Start call",exact=True).wait_for()

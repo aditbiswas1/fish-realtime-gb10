@@ -15,6 +15,7 @@ function App(){
   const [caption,setCaption]=useState('')
   const [sampleTurn,setSampleTurn]=useState(0),[finished,setFinished]=useState(false)
   const [ready,setReady]=useState<Record<string,boolean>>({})
+  const [thinking,setThinking]=useState(()=>localStorage.getItem('fish-voice-thinking')==='yes')
   const [interruptByVoice,setInterruptByVoice]=useState(localStorage.getItem('fish-voice-interrupt')!=='no')
   const [panel,setPanel]=useState(''),[error,setError]=useState('')
   const [prompt,setPrompt]=useState(defaultPrompt),[mic,setMic]=useState('')
@@ -77,7 +78,7 @@ function App(){
     setSampleTurn(sample?1:0);setFinished(false);setCaption('')
     if(!keep)setLines([])
     setError('');setLatency(0);setElapsed(0);setPhase('Connecting')
-    call.current=new Call({sample,mic,interruptByVoice,voice,prompt:(prompt.trim()||defaultPrompt)+' Speak only English. Write numbers and dates as spoken words.'},{
+    call.current=new Call({sample,mic,interruptByVoice,thinking,voice,prompt:(prompt.trim()||defaultPrompt)+' Speak only English. Write numbers and dates as spoken words.'},{
       phase:setPhase,latency:setLatency,level:v=>level.current=v,
       message:addLine,
       caller:(text,turn)=>{setSampleTurn(turn);addLine(text,false,true)},
@@ -132,6 +133,13 @@ function App(){
             call.current?.setVoiceInterruptions(on)
           }}/>Allow voice interruptions</label>
           <p>Use headphones to talk over replies. If speaker echo cuts replies short, turn this off and use Stop reply.</p>
+          <label className="check"><input type="checkbox" checked={thinking} onChange={e=>{
+            const on=e.target.checked
+            localStorage.setItem('fish-voice-thinking',on?'yes':'no')
+            setThinking(on)
+            call.current?.setThinking(on)
+          }}/>Enable thinking</label>
+          <p>Give the model more time to reason before it speaks. Replies may start later.</p>
           <label>Voice<select value={voice||''} onChange={e=>setVoice(e.target.value)}>
             {catalog?.voices.map(({id,name})=><option key={id} value={id}>{name} · {id==='phonon-tilly'?'British English':id==='phonon-marlowe'?'American English':'English'}</option>)}
           </select></label>

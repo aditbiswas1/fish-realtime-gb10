@@ -41,10 +41,14 @@ def validate(body, model):
         raise Invalid("Expected a boolean.", "stream")
     if body.get("n", 1) != 1:
         raise Invalid("Only one answer per request is supported.", "n")
-    # The gateway controls the template and origin. Never pass arbitrary engine settings.
-    if body.get("chat_template_kwargs", {}) not in ({}, {"enable_thinking": False}):
-        raise Invalid("Only enable_thinking=false is supported.", "chat_template_kwargs")
-    body["chat_template_kwargs"] = {"enable_thinking": False}
+    # Allow only the thinking switch through to the model's chat template.
+    template = body.get("chat_template_kwargs", {})
+    if not isinstance(template, dict) or template.keys() - {"enable_thinking"}:
+        raise Invalid("Only enable_thinking is supported.", "chat_template_kwargs")
+    thinking = template.get("enable_thinking", True)
+    if type(thinking) is not bool:
+        raise Invalid("Expected a boolean.", "chat_template_kwargs.enable_thinking")
+    body["chat_template_kwargs"] = {"enable_thinking": thinking}
     if "max_completion_tokens" in body:
         if "max_tokens" in body:
             raise Invalid("Specify only one token limit.", "max_completion_tokens")
@@ -64,6 +68,13 @@ def validate(body, model):
             "tool",
         ):
             raise Invalid("Invalid message role.", "messages")
+        # Clients may replay the previous assistant message verbatim after a tool call.
+        # Keep prior reasoning out of subsequent prompts.
+        if msg["role"] == "assistant":
+            for key in ("reasoning_content", "reasoning"):
+                value = msg.pop(key, None)
+                if value is not None and not isinstance(value, str):
+                    raise Invalid("Expected assistant reasoning to be a string or null.", "messages")
         if msg.keys() - {"role", "content", "name", "tool_call_id", "tool_calls"}:
             raise Invalid("Unsupported message field.", "messages")
         content = msg.get("content")
