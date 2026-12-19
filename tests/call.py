@@ -47,7 +47,8 @@ async def exercise(http):
     async with http.ws_connect("ws://127.0.0.1:8795/v1/realtime") as ws:
         hello = await ws.receive_json()
         assert hello["type"] == "session.created", hello
-        assert hello["session"]["audio"]["output"]["voice"] == "phonon-marlowe"
+        catalog = await (await http.get("http://127.0.0.1:8787/api/voices")).json()
+        assert hello["session"]["audio"]["output"]["voice"] == catalog["default"]
         await ws.send_json({"type":"session.update","session":config})
         assert (await ws.receive_json())["type"]=="session.updated"
         feeder = asyncio.create_task(feed(ws, samples))

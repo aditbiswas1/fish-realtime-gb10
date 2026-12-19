@@ -129,6 +129,7 @@ async def run():
     app.router.add_get("/health", server.health)
     app.router.add_get("/", index)
     app.router.add_get("/api/ready", ready)
+    app.router.add_get("/api/voices", audio_api.voices)
     app.router.add_static("/assets/", DIST / "assets")
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()

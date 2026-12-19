@@ -72,13 +72,23 @@ The three caller clips in `web/src/demo` were synthesized locally with Kokoro. O
 
 ### Choose a voice
 
-Open **Settings → Voice** before starting a call. **Marlowe** is the default American English voice. **Tilly** speaks British English. To open a voice directly, append `?voice=phonon-marlowe` or `?voice=phonon-tilly` to the page URL.
+Open **Settings → Voice** before starting a call. **Adi** is the default when installed. **Marlowe** (American English) and **Tilly** (British English) remain available. Append `?voice=phonon-adi`, `?voice=phonon-marlowe` or `?voice=phonon-tilly` to the page URL to choose a voice directly.
 
-Both voices stream 24 kHz audio on the CPU using Gradium’s native [ptts](https://pypi.org/project/ptts/) runtime. Calls share one speech worker. The gateway groups text into phrases to preserve intonation and sends the first audio chunks as they arrive.
+Adi uses a private Phonon speaker file stored on the Spark. To install it on another Spark, run these commands from the repo after setup, substituting the path to your own file. Restart the gateway between calls.
+
+```bash
+install -d -m 700 .runtime/models/phonon-custom
+install -m 600 /path/to/adi.safetensors .runtime/models/phonon-custom/adi.safetensors
+systemctl --user restart fish-voice-gateway
+```
+
+The file stays outside Git. If it is absent at startup, the gateway offers Marlowe and Tilly and defaults to Marlowe.
+
+All voices stream 24 kHz audio on the CPU using Gradium’s native [ptts](https://pypi.org/project/ptts/) runtime. Calls share one speech worker. The gateway groups text into phrases to preserve intonation and sends the first audio chunks as they arrive.
 
 **Allow voice interruptions** is on by default and respects your saved preference. Use headphones to talk over replies. If speaker echo cuts replies short, turn it off and use **Stop reply**. The browser then sends silence during playback and for about 200 ms afterward. The setting takes effect immediately.
 
-Realtime API clients can set `session.voice` or `session.audio.output.voice` to `phonon-marlowe` or `phonon-tilly` in `session.update`. New sessions and unknown voice names default to Marlowe. Ask for English replies in the instructions.
+Realtime API clients can set `session.voice` or `session.audio.output.voice` to an installed ID in `session.update`. New sessions and unknown voice names use the default listed by `GET /v1/audio/voices`. Ask for English replies in the instructions.
 
 The transcript shows assistant text, tool activity and the scripted questions in sample calls. Fish listens directly to microphone audio and does not transcribe the live caller. Saving the latest 200 entries in browser storage is optional and off by default. The only browser tool reads the device's local clock. The latency display measures time from turn detection to the first audio packet. The browser holds 100 ms of extra audio to absorb Wi-Fi jitter and discards the queue immediately when you interrupt.
 

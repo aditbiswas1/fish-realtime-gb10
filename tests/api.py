@@ -62,7 +62,14 @@ async def main(token, revoke):
         await check(SPEECH, 401, {}, LOCAL)
         await check(ASR, 401, {}, LOCAL)
         await check("/v1/models", 200, {}, LOCAL)
-        assert b"phonon-tilly" in await check("/v1/audio/voices")
+        catalog = json.loads(await check("/v1/audio/voices"))
+        voices = ["phonon-marlowe", "phonon-tilly"]
+        if (R / "models/phonon-custom/adi.safetensors").is_file():
+            voices.insert(0, "phonon-adi")
+        assert catalog["default"] == voices[0]
+        assert [v["id"] for v in catalog["voices"]] == voices
+        default_audio = await check(SPEECH, json={"input": "Hello there.", "response_format": "wav", "model": "phonon-13.3m-en"})
+        assert default_audio.startswith(b"RIFF") and len(default_audio) > 12000
         params = dict(input="Hello, this is a voice test.", model="phonon-13.3m-en", voice="phonon-marlowe")
         for patch in [dict(input=""), dict(input="a" * 4097), dict(voice="../voice"),
                       dict(response_format="other"), dict(speed=0), dict(speed=True), dict(model="bad")]:

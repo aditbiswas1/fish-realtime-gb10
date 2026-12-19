@@ -22,8 +22,8 @@ components:
   schemas:
     Voice:
       type: string
-      enum: [phonon-marlowe, phonon-tilly]
-      default: phonon-marlowe
+      enum: [phonon-adi, phonon-marlowe, phonon-tilly]
+      description: See GET /audio/voices for installed voices and the current default.
     Binary:
       type: string
       format: binary
@@ -177,6 +177,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  default: {$ref: '#/components/schemas/Voice'}
                   voices:
                     type: array
                     items:

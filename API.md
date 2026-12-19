@@ -11,7 +11,7 @@ The Spark serves text chat, English synthesis, transcription and live voice call
 | Authorization | `Bearer <client key>` |
 | Chat model | `fish-realtime1-mini-thinker-q4km-mtp-gb10` |
 | TTS model | `phonon-13.3m-en` |
-| Voice | `phonon-marlowe` or `phonon-tilly` |
+| Voice | `phonon-adi` (default when installed), `phonon-marlowe` or `phonon-tilly` |
 | Transcription model | `fish-transcribe` |
 | Realtime model | `fish-realtime1-mini` |
 
@@ -79,14 +79,14 @@ export PI_VOICE_BASE_URL="$FISH_BASE_URL"
 export PI_VOICE_API_KEY="$FISH_API_KEY"
 export PI_VOICE_STT_MODEL=fish-transcribe
 export PI_VOICE_TTS_MODEL=phonon-13.3m-en
-export PI_VOICE_TTS_VOICE=phonon-marlowe
+export PI_VOICE_TTS_VOICE=phonon-adi  # use phonon-marlowe on installations without Adi
 ```
 
 Set these voice variables separately from any chat provider credentials. Pi-omni opens a separate Pi session per browser tab. Attaching speech to an already running terminal session requires an extension with that capability. The server never executes Pi tools.
 
 ## Behavior and limits
 
-- `GET /v1/models` lists the local chat, Realtime, TTS and transcription model IDs. `GET /v1/audio/voices` lists voice IDs and display names as a Fish extension.
+- `GET /v1/models` lists the local chat, Realtime, TTS and transcription model IDs. `GET /v1/audio/voices` returns the installed IDs and display names in `voices` and the current voice ID in `default`. Omit `voice` in speech requests or new Realtime sessions to use the server default.
 - `GET /v1/ready` returns the component flags `atd`, `thinker` and `phonon`, plus `sessions` and `capacity` for voice. Check the flags even on a 200 response. The original browser keeps its own `/api/ready` endpoint.
 - `POST /v1/chat/completions` accepts a text conversation, optional function definitions and tool results. Only the configured Thinker is available. Choose JSON or set `stream: true` for SSE deltas ending with `[DONE]`. Requests are capped at 1 MiB and three concurrent chat generations. Use `max_tokens` or `max_completion_tokens` from 1 to 8,192, with a default of 4,096. One completion is supported. Chat and readiness require a Bearer key even on loopback.
 - `POST /v1/audio/speech` accepts up to 4,096 characters. MP3 is the default. Both MP3 and raw mono 24 kHz signed PCM16 little-endian stream as audio becomes available. WAV is buffered for its length header. With `stream_format: "sse"`, concatenate the decoded base64 `audio` fields of `speech.audio.delta` events until `speech.audio.done`. Speed ranges from 0.25 to 4. Style instructions are unsupported.

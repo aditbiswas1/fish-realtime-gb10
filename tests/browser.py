@@ -31,7 +31,7 @@ with TemporaryDirectory(dir=R) as home, sync_playwright() as pw:
         "--use-file-for-fake-audio-capture=" + str(R / "models/atd/examples/sample_speech.wav") + "%noloop",
         "--autoplay-policy=no-user-gesture-required",
     ])
-    phonon = next((v[2:] for v in sys.argv if v in ("--phonon-marlowe","--phonon-tilly")),None)
+    phonon = next((v[2:] for v in sys.argv if v in ("--phonon-adi","--phonon-marlowe","--phonon-tilly")),None)
     sample = "--sample" in sys.argv
     if sample and phonon:
         url += "?voice=" + phonon
@@ -143,8 +143,11 @@ with TemporaryDirectory(dir=R) as home, sync_playwright() as pw:
         page.get_by_label("Settings", exact=True).click()
         assert page.locator("dialog").is_visible()
         options = page.locator("select").nth(1).locator("option")
-        assert options.evaluate_all("opts => opts.map(o=>o.value)") == ["phonon-marlowe","phonon-tilly"]
-        assert page.locator("select").nth(1).input_value() == (phonon if sample and phonon else "phonon-marlowe")
+        voices = ["phonon-marlowe", "phonon-tilly"]
+        if (R / "models/phonon-custom/adi.safetensors").is_file():
+            voices.insert(0, "phonon-adi")
+        assert options.evaluate_all("opts => opts.map(o=>o.value)") == voices
+        assert page.locator("select").nth(1).input_value() == (phonon if sample and phonon else voices[0])
         assert page.locator('input[type="file"]').count() == 0
         page.keyboard.press("Escape")
         page.get_by_label("Transcript", exact=True).click()

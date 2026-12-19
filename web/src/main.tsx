@@ -8,13 +8,7 @@ import {questions} from './sample'
 import {Orb} from './orb'
 
 type Line={text:string,tool:boolean,caller?:boolean,time:string}
-const phononVoices = new Map([
-  ['phonon-marlowe','Marlowe'], ['phonon-tilly','Tilly']
-])
-function initialVoice(){
-  const name=new URLSearchParams(location.search).get('voice')||''
-  return phononVoices.has(name)?name:'phonon-marlowe'
-}
+type Catalog={default:string, voices:{id:string,name:string}[]}
 const defaultPrompt='You are a helpful voice assistant. Use one short, conversational sentence at a time. Use local_time when asked for the current date or time.'
 function App(){
   const [phase,setPhase]=useState<Phase|'Idle'>('Idle'), [muted,setMuted]=useState(false)
@@ -27,15 +21,20 @@ function App(){
   const [devices,setDevices]=useState<MediaDeviceInfo[]>([])
   const [lines,setLines]=useState<Line[]>(()=>JSON.parse(localStorage.getItem('fish-lines')||'[]'))
   const [keep,setKeep]=useState(localStorage.getItem('fish-keep')==='yes')
-  const [voice,setVoice]=useState(initialVoice)
+  const [catalog,setCatalog]=useState<Catalog>()
+  const [choice,setVoice]=useState(()=>new URLSearchParams(location.search).get('voice')||'')
+  const voice=catalog?.voices.some(v=>v.id===choice)?choice:catalog?.default
   const [elapsed,setElapsed]=useState(0),[latency,setLatency]=useState(0)
   const level=useRef(0),call=useRef<Call|null>(null),dialog=useRef<HTMLDialogElement>(null)
-  const speaker=phononVoices.get(voice)
-  const active=phase!=='Idle', online=ready.atd && ready.thinker && ready.phonon
+  const speaker=catalog?.voices.find(v=>v.id===voice)?.name || "Loading…"
+  const active=phase!=='Idle', online=!!voice && ready.atd && ready.thinker && ready.phonon
   const demo=active && sampleTurn>0
   const live=active&&phase!=='Connecting'
   useEffect(()=>{
-    const refresh=()=>fetch('/api/ready').then(r=>r.json()).then(setReady).catch(()=>setReady({}))
+    const refresh=()=>{
+      fetch('/api/voices').then(r=>r.ok?r.json():null).then(data=>{if(data)setCatalog(data)}).catch(()=>{})
+      fetch('/api/ready').then(r=>r.json()).then(setReady).catch(()=>setReady({}))
+    }
     refresh()
     const timer=setInterval(refresh,8000)
     const hang=()=>{call.current?.end();call.current=null;setPhase('Idle')}
@@ -133,8 +132,8 @@ function App(){
             call.current?.setVoiceInterruptions(on)
           }}/>Allow voice interruptions</label>
           <p>Use headphones to talk over replies. If speaker echo cuts replies short, turn this off and use Stop reply.</p>
-          <label>Voice<select value={voice} onChange={e=>setVoice(e.target.value)}>
-            {Array.from(phononVoices,([id,name])=><option key={id} value={id}>{name} · {id==='phonon-tilly'?'British':'American'} English</option>)}
+          <label>Voice<select value={voice||''} onChange={e=>setVoice(e.target.value)}>
+            {catalog?.voices.map(({id,name})=><option key={id} value={id}>{name} · {id==='phonon-tilly'?'British English':id==='phonon-marlowe'?'American English':'English'}</option>)}
           </select></label>
           <p>Gradium Phonon 13.3M runs locally on your Spark. For noncommercial use.</p>
           <label>System prompt<textarea rows={5} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>

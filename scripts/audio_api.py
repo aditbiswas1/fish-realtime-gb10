@@ -46,8 +46,10 @@ async def models(request):
 
 
 async def voices(request):
-    return web.json_response({"voices": [{"id": name, "name": name.split("-")[-1].title()}
-                                         for name in VOICES]})
+    return web.json_response({
+        "default": DEFAULT_VOICE,
+        "voices": [{"id": name, "name": name.split("-")[-1].title()} for name in VOICES],
+    })
 
 
 def event(kind, **values):
@@ -83,7 +85,7 @@ async def speech(request, start):
         raise Invalid("Send 1–4096 characters of speakable text.", "input")
     voice = body.get("voice", DEFAULT_VOICE)
     if not isinstance(voice, str) or voice not in VOICES:
-        raise Invalid("Use phonon-marlowe or phonon-tilly.", "voice")
+        raise Invalid("Choose one of " + ", ".join(VOICES) + ".", "voice")
     fmt = body.get("response_format", "mp3")
     if not isinstance(fmt, str) or fmt not in TYPES:
         raise Invalid("Use mp3, wav or pcm.", "response_format")

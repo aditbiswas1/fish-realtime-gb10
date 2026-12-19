@@ -11,11 +11,15 @@ from fish_duplex.audio import to_int16
 from fish_duplex.chunker import Chunker, words
 
 MODELS = Path(__file__).resolve().parents[1] / ".runtime/models"
-DEFAULT_VOICE = "phonon-marlowe"
+CATALOG = MODELS / "phonon-catalog/voices"
+ADI = MODELS / "phonon-custom/adi.safetensors"
 VOICES = {
-    "phonon-marlowe": "Bla6SbVMczYnOhfK",
-    "phonon-tilly": "4rdlkbxRv4m3UQTW",
+    "phonon-marlowe": CATALOG / "Bla6SbVMczYnOhfK.safetensors",
+    "phonon-tilly": CATALOG / "4rdlkbxRv4m3UQTW.safetensors",
 }
+if ADI.is_file():
+    VOICES = {"phonon-adi": ADI, **VOICES}
+DEFAULT_VOICE = next(iter(VOICES))
 
 
 class VoiceSession(session.Session):
@@ -27,7 +31,7 @@ class VoiceSession(session.Session):
         previous = self.voice
         super()._configure(config)
         voice = ((config.get("audio") or {}).get("output") or {}).get("voice") or config.get("voice")
-        # Fish accepts arbitrary reference IDs. Only expose our two local voices.
+        # Fish accepts arbitrary reference IDs. Only expose installed local voices.
         if voice is None:
             self.voice = previous
         else:
@@ -55,8 +59,7 @@ class Phonon:
 
         # Resolve every voice locally. No Hub queries or user-supplied file paths during calls.
         self.tts = ptts.TTS(str(MODELS / "phonon-native-13.3m-en"), lang="en", quant="q8")
-        for voice, key in VOICES.items():
-            path = MODELS / "phonon-catalog/voices" / (key + ".safetensors")
+        for voice, path in VOICES.items():
             self.tts.add_voice(voice, str(path))
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="phonon")
         self.lock = asyncio.Lock()
